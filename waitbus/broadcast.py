@@ -1347,28 +1347,46 @@ class Broadcast:
             await asyncio.sleep(self.heartbeat_sec)
             if self.stopping:
                 return
-            try:
-                blob = encode_struct_frame(
-                    HeartbeatFrame(
-                        ts=int(time.time()),
-                        uptime_sec=int(time.time() - self.started_at),
-                    )
+            self._heartbeat_tick()
+
+    def _heartbeat_tick(self) -> None:
+        """Send one ``daemon_heartbeat`` frame to every acknowledged subscriber.
+
+        A subscriber still in the registration-to-ack window
+        (``pre_ack_buffer is not None``) is skipped: ``subscribe_ack`` must be
+        the first frame on its wire, and ``_read_subscribe`` can yield to the
+        event loop between registration and the ack send (on Python 3.11,
+        ``asyncio.wait_for`` schedules ``sock_sendall`` as a separate task,
+        so the ack's first ``send`` happens only after one loop iteration in
+        which a due heartbeat tick runs). The heartbeat is skipped rather
+        than buffered: the ack itself proves liveness, and buffered
+        heartbeats would count against ``PRE_ACK_BUFFER_FRAMES``.
+        """
+        try:
+            blob = encode_struct_frame(
+                HeartbeatFrame(
+                    ts=int(time.time()),
+                    uptime_sec=int(time.time() - self.started_at),
                 )
-            except FrameTooLargeError:
-                # Heartbeat should never be oversize; log and skip.
-                structured(logger, logging.WARNING, "heartbeat_oversize")
+            )
+        except FrameTooLargeError:
+            # Heartbeat should never be oversize; log and skip.
+            structured(logger, logging.WARNING, "heartbeat_oversize")
+            return
+        # Send to every acknowledged subscriber regardless of filter —
+        # liveness is global.
+        to_drop: list[int] = []
+        for fd, sub in self.subscribers.items():
+            if sub.pre_ack_buffer is not None:
                 continue
-            # Send to every subscriber regardless of filter — liveness is global.
-            to_drop: list[int] = []
-            for fd, sub in self.subscribers.items():
-                sub.enqueue(blob, counts_as_delivered=False)
-                if sub.lag_count >= LAG_LIMIT:
-                    to_drop.append(fd)
-            for fd in to_drop:
-                self._close_subscriber(fd, reason="heartbeat_lag")
-            # Refresh the backlog gauges on every tick so a quiescent
-            # daemon (no fan-out passes) still reports drain progress.
-            self._update_backlog_gauges()
+            sub.enqueue(blob, counts_as_delivered=False)
+            if sub.lag_count >= LAG_LIMIT:
+                to_drop.append(fd)
+        for fd in to_drop:
+            self._close_subscriber(fd, reason="heartbeat_lag")
+        # Refresh the backlog gauges on every tick so a quiescent
+        # daemon (no fan-out passes) still reports drain progress.
+        self._update_backlog_gauges()
 
     # --- doorbell accept loop (Linux only) ---------------------------------
 

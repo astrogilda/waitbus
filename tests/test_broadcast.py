@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import socket
 import sqlite3
@@ -16,6 +17,7 @@ from typing import Any, cast
 import pytest
 
 from waitbus import _db, _metrics, broadcast
+from waitbus._frame import FrameTooLargeError
 from waitbus._types import EventInsert
 
 # Type aliases for fixture params
@@ -1567,6 +1569,47 @@ async def test_heartbeat_loop_evicts_lagged_subscriber(tmp_db_path: Path) -> Non
     assert closed == [(11, "heartbeat_lag")]
     assert 11 not in daemon.subscribers
     assert sock.closed
+
+
+def test_heartbeat_tick_skips_subscriber_in_pre_ack_window(tmp_db_path: Path) -> None:
+    """A heartbeat tick writes nothing to a subscriber whose ``subscribe_ack``
+    has not been sent yet (``pre_ack_buffer is not None``), leaves its lag
+    count alone, and still sends to an acknowledged subscriber."""
+    daemon = broadcast.Broadcast(db_path=str(tmp_db_path))
+    pending, pending_sock = _register_fake_sub(daemon, 21)
+    pending.pre_ack_buffer = []
+    _acked, acked_sock = _register_fake_sub(daemon, 22)
+    try:
+        daemon._heartbeat_tick()
+        assert pending_sock.sent == [], "heartbeat must not precede subscribe_ack on the wire"
+        assert pending.pre_ack_buffer == [], "heartbeat must not be buffered ahead of the ack"
+        assert pending.lag_count == 0
+        assert len(acked_sock.sent) == 1
+        assert b'"daemon_heartbeat"' in acked_sock.sent[0]
+    finally:
+        for fd in (21, 22):
+            daemon.subscribers.pop(fd, None)
+            _metrics.SUBSCRIBER_COUNT.dec()
+
+
+def test_heartbeat_tick_skips_oversize_heartbeat(tmp_db_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """An oversize heartbeat frame is logged and nothing is sent."""
+    daemon = broadcast.Broadcast(db_path=str(tmp_db_path))
+    _sub, sock = _register_fake_sub(daemon, 23)
+
+    def _too_large(_frame: object) -> bytes:
+        raise FrameTooLargeError("oversize")
+
+    try:
+        with pytest.MonkeyPatch().context() as mp:
+            mp.setattr(broadcast, "encode_struct_frame", _too_large)
+            with caplog.at_level(logging.WARNING):
+                daemon._heartbeat_tick()
+        assert sock.sent == []
+        assert "heartbeat_oversize" in caplog.text
+    finally:
+        daemon.subscribers.pop(23, None)
+        _metrics.SUBSCRIBER_COUNT.dec()
 
 
 @pytest.mark.asyncio
