@@ -10,9 +10,10 @@ daemon and drives a specific drain-path scenario:
   ``subscribe_rejected`` frame with ``reason="version"``. Always
   reachable.
 - ``replay_lag_eviction`` -- subscribe with ``since=""`` (replay from
-  the beginning) on a socket whose receive buffer is shrunk to the
-  kernel floor, so the daemon's per-row replay sends saturate the
-  buffer and trip the ``LAG_LIMIT`` counter; expects a
+  the beginning) and stop reading, so the daemon's per-row replay sends
+  saturate the daemon's per-subscriber send buffer (the drain smoke
+  seeds a backlog sized to outgrow it) and trip the ``LAG_LIMIT``
+  counter; expects a
   ``subscribe_rejected`` frame with ``reason="lag_limit_exceeded"``.
 - ``heartbeat_lag`` -- subscribe live (no ``since``) with a filter that
   matches no emitted event, on a starved receive buffer, then stop
@@ -71,9 +72,8 @@ _LENGTH_PREFIX = struct.Struct(">I")
 _PROBE_TIMEOUT_SEC = 5.0
 
 # Heartbeat-lag probe poll budget. With a sub-second heartbeat the
-# starved buffer fills and trips LAG_LIMIT in a few seconds; this bound
-# tolerates a larger ``net.core.rmem_min`` (more heartbeats to fill)
-# without stalling the drain-path smoke. On timeout the probe records an
+# send buffer fills and trips LAG_LIMIT in a few seconds; this bound
+# leaves slack on a slow host without stalling the drain-path smoke. On timeout the probe records an
 # intentional skip rather than a coverage failure.
 _HEARTBEAT_LAG_POLL_BUDGET_SEC = 30.0
 
@@ -251,10 +251,10 @@ def _probe_replay_lag_eviction(socket_path: Path, *, offset_sec: float) -> Fault
     in-process by ``tests/test_broadcast.py``).
     """
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    # Setting SO_RCVBUF below the kernel floor is silently clamped up by
-    # the kernel to ``net.core.rmem_min`` (typically 4096), which is
-    # still well under the replay backlog -- enough to make the daemon's
-    # per-row sends saturate quickly.
+    # AF_UNIX stream flow control is the sender's SO_SNDBUF, so the probe's
+    # own SO_RCVBUF is only a best-effort hint; the overflow comes from the
+    # seeded backlog outgrowing the daemon's send buffer, and not reading
+    # past the ack keeps the daemon's lag counter climbing.
     with contextlib.suppress(OSError):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1)
     sock.settimeout(_PROBE_TIMEOUT_SEC)

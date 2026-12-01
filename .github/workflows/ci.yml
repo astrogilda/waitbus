@@ -20,6 +20,8 @@ permissions:
 
 jobs:
   python:
+    # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     name: Tests (py${{ matrix.python-version }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -28,7 +30,7 @@ jobs:
         # waitbus advertises requires-python >=3.11, so the test suite runs on
         # every advertised version. The Python-version surface is OS-
         # independent (pure library + listener logic), so all three run on
-        # cheap ubuntu-latest runners; macos-14 (the launchd port + cross-
+        # cheap ubuntu-latest runners; macos-15 (the launchd port + cross-
         # platform surfaces) runs only the newest, because macOS bills ~10x
         # the Linux per-minute rate. Lint and mypy run once
         # on the canonical ubuntu+3.13 cell (see their `if:` guards below);
@@ -42,7 +44,7 @@ jobs:
             python-version: "3.13"
           - os: ubuntu-latest
             python-version: "3.14"
-          - os: macos-14
+          - os: macos-15
             python-version: "3.14"
 
     env:
@@ -302,6 +304,8 @@ jobs:
           done
 
   adapters:
+    # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     # The adapter packages under adapters/ are standalone uv projects that
     # pin waitbus as an editable path dependency; the main `python` job's
     # suite never collects them. Without this job their ~4.7k lines
@@ -338,6 +342,8 @@ jobs:
         run: uv run --directory "adapters/$ADAPTER" python -m pytest -vv
 
   reproducibility:
+    # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     # Mirror the release.yml `reproducibility-check` job at PR time so
     # build-determinism regressions surface before they reach a tag.
     # Pinned SOURCE_DATE_EPOCH against the merge-base commit; two
@@ -376,6 +382,8 @@ jobs:
             <(sha256sum /tmp/build2/waitbus-*.whl | cut -d' ' -f1)
 
   server-json:
+    # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     # Validate the MCP Registry manifest (server.json) against its
     # declared `$schema` URL on every PR so a malformed manifest never
     # reaches the publish-mcp-registry job in release.yml. Uses uv's
@@ -402,8 +410,10 @@ jobs:
           server.json
 
   canary-mcp-sdk:
+    # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     # Forward-compat canary against the immediately-prior `mcp` SDK
-    # releases. The current range (`mcp>=1.27.1,<1.28`) is exercised
+    # releases. The current range (`mcp>=1.27.1,<1.31`) is exercised
     # by the main `python` job; this matrix runs the MCP wire fixtures
     # against the previous patch and the previous minor so a future
     # range-bump (or a forced rollback) can ship with empirical
@@ -432,7 +442,7 @@ jobs:
 
       - name: Override mcp pin to canary version
         # Force-install the canary version into the synced venv. The
-        # project's normal range is `mcp>=1.27.1,<1.28`; this step
+        # project's normal range is `mcp>=1.27.1,<1.31`; this step
         # overrides that for the canary matrix only (the venv is
         # discarded at job end).
         env:
@@ -460,6 +470,8 @@ jobs:
           print(f'canary {PROTOCOL_VERSION!r} from tuple {PROTOCOL_VERSIONS_SUPPORTED!r}')"
 
   gates-armed:
+    # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     # Every conditional gate in the `python` job keys on the matrix, and a
     # matrix edit can therefore disarm a gate while the workflow still
     # reports green. Three predicates carry gates:

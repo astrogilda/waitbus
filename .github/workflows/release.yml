@@ -42,12 +42,12 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ['3.11', '3.12', '3.13', '3.14']
-        # macos-14 (Apple Silicon Sonoma) exercises the launchd port +
-        # getpeereid() shim. macos-15 (Sequoia) would also work but
-        # macos-14 is the cheapest still-supported Apple Silicon runner
-        # at this point in the Apple version-numbering schedule. macOS
+        # macos-15 (Apple Silicon Sequoia) exercises the launchd port +
+        # getpeereid() shim. GitHub no longer provisions macos-14 (its
+        # configuration is reported as unsupported and the job is cancelled),
+        # so macos-15 is the oldest Apple Silicon runner that starts. macOS
         # cells bill at roughly 2x the Linux rate.
-        os: [ubuntu-latest, macos-14]
+        os: [ubuntu-latest, macos-15]
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -71,7 +71,7 @@ jobs:
         # Test-job-only cache: the published artifacts are built in the
         # separate `build` job, which does not restore this cache.
         # zizmor: ignore[cache-poisoning]
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .venv
           key: uv-venv-${{ runner.os }}-py${{ matrix.python-version }}-${{ hashFiles('pyproject.toml', 'uv.lock') }}
@@ -90,7 +90,7 @@ jobs:
         # Test-job-only cache: pre-commit hook environments, never part of
         # the built distributions.
         # zizmor: ignore[cache-poisoning]
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/prek
           key: prek-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
@@ -456,7 +456,7 @@ jobs:
           echo "ZIP_PATH=/tmp/${ZIP_NAME}" >> "$GITHUB_ENV"
 
       - name: Attest plugin .zip
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373 # v4.1.1
         with:
           subject-path: ${{ env.ZIP_PATH }}
 

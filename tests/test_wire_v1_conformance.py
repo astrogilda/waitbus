@@ -263,3 +263,59 @@ async def test_subscribe_ack_is_first_then_replay_watermark(running_daemon: _Dae
         writer.close()
         with contextlib.suppress(Exception):
             await writer.wait_closed()
+
+
+@pytest.mark.asyncio
+async def test_subscribe_ack_precedes_heartbeat_when_ack_send_yields(
+    broadcast_paths: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Wire ordering invariant under a yielding ack send: a heartbeat tick that
+    runs between registration and the ack's first ``send`` must not reach the
+    wire ahead of ``subscribe_ack``.
+
+    On Python 3.11 ``asyncio.wait_for`` wraps ``loop.sock_sendall`` in a new
+    task, so ``_read_subscribe`` yields one loop iteration after registering
+    the subscriber and before the ack is written; a due heartbeat tick runs in
+    that gap. Python 3.12+ runs the send inline, which hid the defect there.
+    This test forces the same yield on every version: the ack send sleeps
+    first while a 1 ms heartbeat loop runs, so a heartbeat tick is certain to
+    land inside the registration-to-ack window.
+    """
+    daemon = broadcast.Broadcast(db_path=str(broadcast_paths["db"]))
+    daemon.heartbeat_sec = 0.001
+    loop = asyncio.get_running_loop()
+    real_sock_sendall = loop.sock_sendall
+
+    async def _yielding_sock_sendall(sock: Any, data: bytes) -> None:
+        if b'"subscribe_ack"' in data:
+            await asyncio.sleep(0.05)
+        await real_sock_sendall(sock, data)
+
+    monkeypatch.setattr(loop, "sock_sendall", _yielding_sock_sendall)
+    task = asyncio.create_task(daemon.run())
+    try:
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and not broadcast_paths["broadcast"].exists():
+            await asyncio.sleep(0.02)
+        assert broadcast_paths["broadcast"].exists(), "daemon failed to bind broadcast socket"
+        reader, writer = await _connect(broadcast_paths["broadcast"])
+        try:
+            await _subscribe(writer, proto=FRAME_PROTO_VERSION, filters=["*"])
+            first = await _recv(reader, timeout=3.0)
+            assert first is not None
+            assert first["kind"] == "subscribe_ack", (
+                f"expected subscribe_ack as the first frame on the wire; got {first['kind']!r}"
+            )
+            # Heartbeats resume once the ack is on the wire.
+            second = await _recv(reader, timeout=3.0)
+            assert second is not None
+            assert second["kind"] == "daemon_heartbeat"
+        finally:
+            writer.close()
+            with contextlib.suppress(Exception):
+                await writer.wait_closed()
+    finally:
+        await daemon.stop()
+        with contextlib.suppress(BaseException):
+            await asyncio.wait_for(task, timeout=5.0)
