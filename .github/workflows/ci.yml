@@ -30,7 +30,7 @@ jobs:
         # waitbus advertises requires-python >=3.11, so the test suite runs on
         # every advertised version. The Python-version surface is OS-
         # independent (pure library + listener logic), so all three run on
-        # cheap ubuntu-latest runners; macos-14 (the launchd port + cross-
+        # cheap ubuntu-latest runners; macos-15 (the launchd port + cross-
         # platform surfaces) runs only the newest, because macOS bills ~10x
         # the Linux per-minute rate. Lint and mypy run once
         # on the canonical ubuntu+3.13 cell (see their `if:` guards below);
@@ -44,7 +44,7 @@ jobs:
             python-version: "3.13"
           - os: ubuntu-latest
             python-version: "3.14"
-          - os: macos-14
+          - os: macos-15
             python-version: "3.14"
 
     env:
@@ -413,7 +413,7 @@ jobs:
     # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     # Forward-compat canary against the immediately-prior `mcp` SDK
-    # releases. The current range (`mcp>=1.27.1,<1.28`) is exercised
+    # releases. The current range (`mcp>=1.27.1,<1.31`) is exercised
     # by the main `python` job; this matrix runs the MCP wire fixtures
     # against the previous patch and the previous minor so a future
     # range-bump (or a forced rollback) can ship with empirical
@@ -442,7 +442,7 @@ jobs:
 
       - name: Override mcp pin to canary version
         # Force-install the canary version into the synced venv. The
-        # project's normal range is `mcp>=1.27.1,<1.28`; this step
+        # project's normal range is `mcp>=1.27.1,<1.31`; this step
         # overrides that for the canary matrix only (the venv is
         # discarded at job end).
         env:

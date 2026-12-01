@@ -31,9 +31,9 @@ BRANCH="main"
 # GitHub records for each ci.yml job.  They come from the `name:` field
 # of each job (matrix cells expand the template literally):
 #
-#   python job (matrix: os=[ubuntu-latest, macos-14])
+#   python job (matrix: os=[ubuntu-latest, macos-15])
 #     → "Tests (py3.13, ubuntu-latest)"
-#     → "Tests (py3.13, macos-14)"
+#     → "Tests (py3.14, macos-15)"
 #   The ubuntu-latest cell also exercises waitbus self-dogfooding and the
 #   per-file coverage gate; both are sub-steps of the same job, so a
 #   single context name covers them.
@@ -61,7 +61,7 @@ BRANCH="main"
 
 REQUIRED_CONTEXTS='[
   "Tests (py3.13, ubuntu-latest)",
-  "Tests (py3.13, macos-14)",
+  "Tests (py3.14, macos-15)",
   "Reproducible-build gate (byte-identical sdist + wheel)",
   "server.json schema validation",
   "MCP SDK canary (1.26.0)",
