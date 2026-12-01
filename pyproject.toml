@@ -40,11 +40,12 @@ classifiers = [
 # dep of pydantic-settings even though waitbus.mcp no longer uses
 # pydantic models directly.
 dependencies = [
-  # Upper bound holds at <1.28 until the SDK ships a release containing
-  # the `subscribe` capability-derivation fix on `main` (commit fa9c59b
-  # / refactor 0a22a9d). When that release lands on PyPI, bump this pin
-  # (e.g. `mcp>=1.28,<2.0`) and delete the WaitbusServer subclass in
-  # waitbus/mcp.py (see the docstring there for removal criteria).
+  # The ceiling stays below the next minor so the lock can carry 1.30.x, which
+  # fixes the advisories OSV reports against 1.28.1 (the OSV gate in CI fails on
+  # any open advisory in uv.lock). The WaitbusServer subclass in
+  # waitbus/mcp.py stays until a released SDK is confirmed to derive the
+  # `subscribe` capability itself (commit fa9c59b / refactor 0a22a9d; see the
+  # removal criteria in that module's docstring).
   "mcp>=1.27.1,<1.31",
   "msgspec>=0.19,<1.0",
   "platformdirs>=4.9,<5.0",

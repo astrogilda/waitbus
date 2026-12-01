@@ -42,12 +42,12 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ['3.11', '3.12', '3.13', '3.14']
-        # macos-14 (Apple Silicon Sonoma) exercises the launchd port +
-        # getpeereid() shim. macos-15 (Sequoia) would also work but
-        # macos-14 is the cheapest still-supported Apple Silicon runner
-        # at this point in the Apple version-numbering schedule. macOS
+        # macos-15 (Apple Silicon Sequoia) exercises the launchd port +
+        # getpeereid() shim. GitHub no longer provisions macos-14 (its
+        # configuration is reported as unsupported and the job is cancelled),
+        # so macos-15 is the oldest Apple Silicon runner that starts. macOS
         # cells bill at roughly 2x the Linux rate.
-        os: [ubuntu-latest, macos-14]
+        os: [ubuntu-latest, macos-15]
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0

@@ -11,8 +11,9 @@ daemon and drives a specific drain-path scenario:
   reachable.
 - ``replay_lag_eviction`` -- subscribe with ``since=""`` (replay from
   the beginning) and stop reading, so the daemon's per-row replay sends
-  saturate the daemon's per-subscriber send buffer (the seeded backlog
-  is sized to outgrow it) and trip the ``LAG_LIMIT`` counter; expects a
+  saturate the daemon's per-subscriber send buffer (the drain smoke
+  seeds a backlog sized to outgrow it) and trip the ``LAG_LIMIT``
+  counter; expects a
   ``subscribe_rejected`` frame with ``reason="lag_limit_exceeded"``.
 - ``heartbeat_lag`` -- subscribe live (no ``since``) with a filter that
   matches no emitted event, on a starved receive buffer, then stop
