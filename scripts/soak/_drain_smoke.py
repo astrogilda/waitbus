@@ -24,6 +24,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import msgspec
+
 from benchmarks._harness import (
     spawn_waitbus_daemon,
     terminate_daemon_group,
@@ -39,6 +41,8 @@ from scripts.soak._suspend import _isolated_waitbus_dirs
 from scripts.soak._verdict import _count_close_reasons
 from scripts.soak_monitor import ThresholdVerdict
 from waitbus import _emit as emit_mod
+from waitbus._frame import MAX_FRAME_BYTES
+from waitbus.broadcast import PER_SUBSCRIBER_SNDBUF, REPLAY_LIMIT
 
 # All four subscriber-lifecycle drain paths reachable from the wire. Order
 # is fast-probes-first; heartbeat_lag last because it polls the longest.
@@ -49,17 +53,34 @@ _DRAIN_SMOKE_AXES: tuple[str, ...] = (
     "heartbeat_lag",
 )
 
-# Aggressive heartbeat so the heartbeat_lag probe's starved buffer fills
-# and trips LAG_LIMIT within seconds even on kernels with a larger
-# ``net.core.rmem_min`` (more heartbeats needed to fill). Safe here: the
-# daemon is throwaway, so frequent heartbeats cannot contaminate any
-# measurement.
-_DRAIN_SMOKE_HEARTBEAT_SEC = 0.01
+# Aggressive heartbeat so the heartbeat_lag probe's starved buffer fills and
+# trips LAG_LIMIT within seconds. A heartbeat frame is tiny (about 770 bytes of
+# socket-buffer accounting each), so filling the daemon's doubled
+# PER_SUBSCRIBER_SNDBUF (2 MiB) takes about 2,800 heartbeats: 28 s at 10 ms,
+# which sat on the 30 s poll budget and made the probe flaky, and about 3 s at
+# 1 ms. Safe here: the daemon is throwaway, so frequent heartbeats cannot
+# contaminate any measurement.
+_DRAIN_SMOKE_HEARTBEAT_SEC = 0.001
 
 # Seed more than REPLAY_LIMIT (500) rows so the replay_lag_eviction probe's
-# full-history replay saturates its starved receive buffer and trips the
-# lag counter before the replay drains.
-_DRAIN_SMOKE_SEED_EVENTS = 600
+# full-history replay streams the whole replay window.
+_DRAIN_SMOKE_SEED_EVENTS = REPLAY_LIMIT + 100
+
+# The daemon gives every accepted subscriber PER_SUBSCRIBER_SNDBUF of send
+# buffer (Linux doubles the requested value), and a replay is capped at
+# REPLAY_LIMIT rows, so the replay only trips the lag limit when its frames
+# outgrow that buffer. Unpadded frames are about 300 bytes, which overflowed
+# only on hosts whose net.core.wmem_max capped the buffer near the kernel
+# default; a runner image with a 4 MiB wmem_max let the whole replay fit and
+# the probe recorded a skip. Each seeded row therefore carries a free-text
+# field padded so that REPLAY_LIMIT frames come to four times the doubled
+# buffer, which overflows on every host whatever its clamp.
+_DRAIN_SMOKE_FRAME_PAD_BYTES = -(-(4 * 2 * PER_SUBSCRIBER_SNDBUF) // REPLAY_LIMIT)
+if 2 * _DRAIN_SMOKE_FRAME_PAD_BYTES >= MAX_FRAME_BYTES:  # pragma: no cover - a constants-change guard
+    raise RuntimeError(
+        f"drain smoke frame pad {_DRAIN_SMOKE_FRAME_PAD_BYTES} B would exceed MAX_FRAME_BYTES={MAX_FRAME_BYTES}; "
+        "the replay frames would be truncated to stubs and could not fill the buffer"
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -81,15 +102,20 @@ class DrainSmokeResult:
 
 def _seed_backlog(db_path: Path, n_events: int) -> None:
     """Emit ``n_events`` synthetic events in one batch so the replay probe has
-    a backlog to saturate. A single ``emit_batch`` (one transaction, one
+    a backlog to saturate (each row padded so its replay frame is large; see
+    ``_DRAIN_SMOKE_FRAME_PAD_BYTES``). A single ``emit_batch`` (one transaction, one
     doorbell ring) keeps seeding fast -- per-event emits cost ~10 s for 600
     rows, which would dominate the pre-phase wall-clock.
     """
+    pad = "x" * _DRAIN_SMOKE_FRAME_PAD_BYTES
     events = [
-        _build_event_insert(
-            _pick_weighted_source(i),
-            delivery_id=f"drain-smoke:{i}",
-            ingest_method="drain_smoke",
+        msgspec.structs.replace(
+            _build_event_insert(
+                _pick_weighted_source(i),
+                delivery_id=f"drain-smoke:{i}",
+                ingest_method="drain_smoke",
+            ),
+            head_branch=pad,
         )
         for i in range(n_events)
     ]

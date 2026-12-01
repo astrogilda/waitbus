@@ -110,32 +110,18 @@ def test_run_drain_path_smoke_passes_against_throwaway_daemon() -> None:
     version = next(o for o in result.outcomes if o["axis"] == "version_reject")
     assert version["observed"], f"version_reject must be observed: {version}"
 
-    # Slow-consumer coverage MUST NOT silently decay. Both lag-eviction axes
-    # rely on the kernel clamping a 1-byte SO_RCVBUF up to its small floor so a
-    # starved subscriber overflows and the daemon evicts it. On a host where
-    # that floor is honoured (this gate's host -- verified capable), the probes
-    # MUST report observed=True; tolerating skipped_intentionally here would let
-    # a regression that SILENCED the eviction pass green via the skip path.
-    #
-    # Capability guard: a kernel that ignores the SO_RCVBUF floor (e.g. a huge
-    # net.core.rmem_min so the buffer never overflows in the poll budget) is the
-    # one legitimate reason a lag probe cannot fire. We detect that shape (an
-    # honest intentional skip whose detail names the buffer-too-large case) and
-    # xfail rather than weaken the default. The DEFAULT on a capable host is the
-    # strict observed=True assertion below -- a silenced eviction turns it RED.
+    # Slow-consumer coverage MUST NOT silently decay. The seeded backlog is
+    # sized from the daemon's own per-subscriber send buffer, so both lag
+    # probes overflow on every host and MUST report observed=True. There is no
+    # capability skip: a skipped lag probe means the eviction was silenced (or
+    # the backlog no longer outgrows the buffer) and turns this RED.
     replay = next(o for o in result.outcomes if o["axis"] == "replay_lag_eviction")
     heartbeat = next(o for o in result.outcomes if o["axis"] == "heartbeat_lag")
-    if _lag_probe_incapable(replay) and _lag_probe_incapable(heartbeat):
-        pytest.xfail(
-            "kernel does not honour the SO_RCVBUF floor; lag-eviction probes "
-            f"cannot overflow the starved buffer (replay={replay['detail']!r}, "
-            f"heartbeat={heartbeat['detail']!r})"
-        )
 
     # replay_lag_eviction: a non-draining replay subscriber on a starved buffer
     # must be evicted by the real daemon, and the daemon's own close-reason
     # tally must record the matching internal reason.
-    assert replay["observed"], f"replay_lag_eviction must be observed on a capable host: {replay}"
+    assert replay["observed"], f"replay_lag_eviction must be observed: {replay}"
     assert result.close_reasons.get("replay_lag_limit_exceeded", 0) >= 1, (
         f"replay_lag_eviction observed but daemon close-reason tally missing "
         f"'replay_lag_limit_exceeded': {result.close_reasons}"
@@ -143,21 +129,7 @@ def test_run_drain_path_smoke_passes_against_throwaway_daemon() -> None:
 
     # heartbeat_lag: a non-draining live subscriber on a starved buffer must be
     # evicted by the daemon's heartbeat loop, with the tally confirming it.
-    assert heartbeat["observed"], f"heartbeat_lag must be observed on a capable host: {heartbeat}"
+    assert heartbeat["observed"], f"heartbeat_lag must be observed: {heartbeat}"
     assert result.close_reasons.get("heartbeat_lag", 0) >= 1, (
         f"heartbeat_lag observed but daemon close-reason tally missing 'heartbeat_lag': {result.close_reasons}"
     )
-
-
-def _lag_probe_incapable(outcome: dict[str, object]) -> bool:
-    """True when a lag probe was skipped because the kernel never
-    overflowed the starved receive buffer (the only legitimate incapacity).
-
-    This is the buffer-too-large / floor-not-honoured shape from
-    ``_probe_replay_lag_eviction`` / ``_probe_heartbeat_lag``. A skip for ANY
-    other reason (e.g. a regression that silenced the eviction so no hang-up
-    was seen but the detail does not name the buffer) is NOT treated as a
-    capability gap -- it falls through to the strict observed=True assertion
-    and turns the gate RED.
-    """
-    return bool(outcome.get("skipped_intentionally")) and "buffer" in str(outcome.get("detail", ""))
