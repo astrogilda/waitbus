@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling==1.32.4"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -127,7 +127,7 @@ bench = [
 # ceiling requires a deliberate review verifying the new release's
 # Provenance / AttestationBundle / Publisher shapes against the
 # waitbus verify path.
-plugin-verify = ["pypi-attestations>=0.0.29,<0.0.31"]
+plugin-verify = ["pypi-attestations>=0.0.29,<0.0.33"]
 # `soak` carries the dependencies for the soak-harness subscriber
 # thread (HdrHistogram for in-process p99 capture). Kept separate
 # from `bench` because soak runs are operator-launched pre-release
