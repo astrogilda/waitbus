@@ -33,7 +33,7 @@ jobs:
       contents: write # zizmor: ignore[excessive-permissions] required to create the release branch and tag
       pull-requests: write # zizmor: ignore[excessive-permissions] required to open and update the release PR
     steps:
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
           config-file: release-please-config.json
